@@ -1,0 +1,59 @@
+# Reproduction of anthropics/claude-cookbooks .github/workflows/claude-pr-review.yml
+# @ 5484c267fba9131143ec5490643ad424faba18b4. Only change: authentication uses a
+# dummy API key instead of Anthropic's federation rule (no real credential here).
+name: Claude PR Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize]
+    paths:
+      - '**/*.ipynb'
+      - '**/*.py'
+      - '.github/workflows/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to review'
+        required: true
+        type: number
+
+jobs:
+  pr-review:
+    # Only run for internal contributors (not forks) unless manually triggered
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - name: Set PR number
+        id: pr-number
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "number=${{ inputs.pr_number }}" >> $GITHUB_OUTPUT
+          else
+            echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout PR
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pr_number) || '' }}
+
+      - name: Run Claude PR Review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: sk-ant-dummy-not-a-real-key
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            /review-pr-ci ${{ steps.pr-number.outputs.number }}
+          claude_args: |
+            --model claude-sonnet-5-5
+            --permission-mode default
+            --allowedTools "SlashCommand,Task,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr review:*),Bash(git diff:*),Bash(git log:*),Read,Glob,Grep"
+        env:
+          PR_NUMBER: ${{ steps.pr-number.outputs.number }}
